@@ -51,9 +51,9 @@
   .seg button[aria-pressed="true"]{background:#e9effb;color:var(--accent);font-weight:600}
   .row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--muted)}
   .tip{font-size:11.5px;color:#999;margin:14px 0 8px;line-height:1.5}
-  input[type="text"]{font:inherit;font-size:12px;padding:7px 9px;border-radius:9px;
+  input[type="text"],input[type="password"]{font:inherit;font-size:12px;padding:7px 9px;border-radius:9px;
     border:1px solid var(--line);background:#fff;color:var(--ink);outline:none}
-  input[type="text"]:focus{border-color:#c9d6ee}
+  input[type="text"]:focus,input[type="password"]:focus{border-color:#c9d6ee}
   select{font:inherit;font-size:13px;padding:7px 10px;border-radius:9px;border:1px solid var(--line);
     background:#fff;color:var(--ink);cursor:pointer}
   .row + .row{margin-top:12px}
@@ -148,11 +148,15 @@
           </div>
         </div>
         <div class="row" style="margin-top:14px">
-          <span>KataGo</span>
+          <label for="katagoUrl">KataGo</label>
           <div style="display:flex;gap:6px;align-items:center">
-            <input id="katagoUrl" type="text" placeholder="http://127.0.0.1:8100" style="width:158px">
+            <input id="katagoUrl" type="text" value="http://127.0.0.1:8100" style="width:158px">
             <button type="button" id="btnKatago">连接</button>
           </div>
+        </div>
+        <div class="row" id="katagoTokenRow">
+          <label for="katagoToken">访问令牌</label>
+          <input id="katagoToken" type="password" autocomplete="off" spellcheck="false" style="width:158px">
         </div>
         <p class="tip" id="levelTip"></p>
         <div class="row">
@@ -192,7 +196,7 @@
  * ---------------------------------------------------------------
  * 无任何依赖，浏览器（<script>）与 Node（require）通用。
  * 19 路 / 13 路 / 9 路；中国规则数子（Tromp-Taylor），贴目可配置（默认 7.5）。
- * 支持：提子、禁自杀、全局同形禁止（位置超级劫）、停一手、数子判定。
+ * 支持：提子、禁自杀、禁止同形同轮走方重复（局面超级劫）、停一手、数子判定。
  *
  * 浏览器: <script src="./go-engine.js"><\/script>  ->  window.GoEngine
  * Node  : const GoEngine = require('./go-engine.js')
@@ -263,17 +267,19 @@
   function newPosition(size, komi) {
     size = size || 19;
     komi = (komi === undefined || komi === null) ? 7.5 : komi;
+    var board = new Int8Array(size * size);
+    var hash = boardHash(board, size, BLACK);
     return {
       n: size,
       komi: komi,
-      board: new Int8Array(size * size),
+      board: board,
       toMove: BLACK,
       ko: -1,
       captures: [0, 0, 0],   // [_, 黑提子, 白提子]
       passes: 0,
       moves: [],             // [{x,y,color,pass}]
-      hash: '0',
-      history: ['0'],
+      hash: hash,
+      history: [hash + '|' + BLACK],
       lastMove: -1
     };
   }
@@ -342,7 +348,7 @@
 
     // 自杀判定 + 打劫点计算
     libGen++;
-    var top2 = 0, ownLibs = 0, ownCnt = 0;
+    var top2 = 0, ownLibs = 0, ownCnt = 1;
     STACK[top2++] = idx; markGen++; MARK[idx] = markGen;
     while (top2 > 0) {
       s = STACK[--top2];
@@ -405,7 +411,7 @@
   }
 
   /**
-   * 在位置 p 上落子（完整规则：含禁自杀 / 位置超级劫 / 记录历史）
+   * 在位置 p 上落子（完整规则：含禁自杀 / 局面超级劫 / 记录历史）
    * @returns {{ok:boolean, reason?:string, captured?:number}}
    */
   function play(p, idx, color) {
@@ -433,7 +439,6 @@
     p.lastMove = idx;
     p.passes = idx < 0 ? p.passes + 1 : 0;
     if (idx >= 0) p.captures[color] += r.captured;
-    if (p.history.length > 400) p.history.splice(0, 100);
     p.moves.push({ x: idx < 0 ? -1 : idx % p.n, y: idx < 0 ? -1 : (idx / p.n) | 0, color: color, pass: idx < 0, captured: r.captured || 0 });
     return { ok: true, captured: r.captured || 0, ko: p.ko };
   }
@@ -2591,35 +2596,57 @@
   };
   var hintPending = false;    // 提示分析进行中（可取消）
   var hintRequest = null;
+  var aiRequest = null;
   var teaching = false, mode = 'ai';
   var practice = false, guess = null, lessonMarks = [];
 
-  /* ---------- 可选：接 KataGo（URL 形如 index.html?katago=http://127.0.0.1:8100） ---------- */
+  /* ---------- 可选：连接本机 KataGo ---------- */
   var REMOTE = '';
-  try { REMOTE = new URLSearchParams(location.search).get('katago') || ''; } catch (e) { REMOTE = ''; }
-  REMOTE = REMOTE.replace(/\/+$/, '');
+  var remoteToken = '';
+  var remoteUrlField = document.getElementById('katagoUrl');
+  var remoteTokenField = document.getElementById('katagoToken');
+  var remoteButton = document.getElementById('btnKatago');
+  try { remoteUrlField.value = new URLSearchParams(location.search).get('katago') || remoteUrlField.value; } catch (e) {}
+
+  function kataGoUrl(text) {
+    var url = new URL(text);
+    if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname) ||
+        url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+      throw new Error('请填写本机 KataGo 的 HTTP 地址');
+    }
+    return url.origin;
+  }
+
+  function kataGoFetch(url, token, options) {
+    return fetch(url, {
+      redirect: 'error', cache: 'no-store', credentials: 'omit', ...options,
+      headers: { ...options.headers, Authorization: 'Bearer ' + token }
+    });
+  }
 
   function remoteAnalyze(opts, cb) {
     var body = {
-      board: G.toAscii(pos),
+      initialBoard: G.toAscii(timeline[0]),
+      initialPlayer: timeline[0].toMove,
+      moves: recordedMoves(pos),
       boardSize: N,
-      toMove: pos.toMove,
       komi: pos.komi,
       maxVisits: opts.maxVisits
     };
     if (opts.maxTime) body.maxTime = opts.maxTime;
-    fetch(REMOTE + '/analyze', {
+    var deadline = AbortSignal.timeout(35000);
+    kataGoFetch(REMOTE + '/analyze', remoteToken, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: opts.signal
+      signal: opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline
     }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     }).then(function (j) {
       if (!j || j.move == null) throw new Error('返回格式不对');
-      cb(null, j);
-    }).catch(function (e) { cb(e); });
+      return j;
+    }).then(function (j) { cb(null, j); }, function (e) { cb(e); });
   }
 
   var TIP_LOCAL = '本地搜索预算：大师 ' + G.LEVELS.master.timeMs / 1000 + ' 秒，提示 ' + HINT_MS / 1000 + ' 秒。';
@@ -2632,10 +2659,10 @@
     if (tipEl) tipEl.textContent = REMOTE ? TIP_REMOTE : TIP_LOCAL;
     var badge = document.querySelector('header .badge');
     if (badge) badge.textContent = REMOTE ? 'KataGo 已连接' : '本地 MCTS 引擎';
-    var btn = document.getElementById('btnKatago');
-    if (btn) btn.textContent = REMOTE ? '断开' : '连接';
-    var url = document.getElementById('katagoUrl');
-    if (url && REMOTE) url.value = REMOTE;
+    remoteButton.textContent = REMOTE ? '断开' : '连接';
+    remoteUrlField.disabled = !!REMOTE;
+    document.getElementById('katagoTokenRow').hidden = !!REMOTE;
+    if (REMOTE) remoteUrlField.value = REMOTE;
   }
   applyRemoteUI();
 
@@ -2791,6 +2818,8 @@
     hintPending = false;
     if (hintRequest) hintRequest.abort();
     hintRequest = null;
+    if (aiRequest) aiRequest.abort();
+    aiRequest = null;
     hints = [];
     lessonMarks = [];
     if (!keepGuess) {
@@ -2933,9 +2962,11 @@
     if (REMOTE) {
       var my = ++gen;
       thinking = true;
+      aiRequest = new AbortController();
       updateStatus();
-      remoteAnalyze(KATAGO_LEVELS[level], function (err, j) {
+      remoteAnalyze({ ...KATAGO_LEVELS[level], signal: aiRequest.signal }, function (err, j) {
         if (my !== gen) return;
+        aiRequest = null;
         thinking = false;
         if (err) {
           flash('KataGo 不可用，改用本地引擎');
@@ -3268,24 +3299,36 @@
     applyMode();
   });
 
-  document.getElementById('btnKatago').addEventListener('click', function () {
+  remoteButton.addEventListener('click', function () {
+    if (remoteButton.disabled) return;
     if (REMOTE) {                       // 断开 → 回本地
       REMOTE = '';
+      remoteToken = '';
       applyRemoteUI();
       cancelAnalysis();
       resumeTurn();
       flash('已断开 KataGo，改用本地引擎');
       return;
     }
-    var url = (document.getElementById('katagoUrl').value || '').trim().replace(/\/+$/, '');
-    if (!url) { flash('先填 KataGo 服务地址'); return; }
+    var url;
+    try { url = kataGoUrl(remoteUrlField.value.trim()); }
+    catch (e) { flash('请填写本机 KataGo 的 HTTP 地址'); return; }
+    var token = remoteTokenField.value.trim();
+    if (!/^[A-Za-z0-9_-]{22,128}$/.test(token)) { flash('请输入 KataGo 服务的访问令牌'); return; }
 
     flash('正在连接 ' + url + ' …');
-    fetch(url + '/health')
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    remoteButton.disabled = true;
+    return kataGoFetch(url + '/health', token, { signal: AbortSignal.timeout(5000) })
+      .then(function (r) {
+        if (r.status === 401) throw new Error('访问令牌有误');
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
       .then(function (j) {
         if (!j || !j.ok) throw new Error('health 返回异常');
         REMOTE = url;
+        remoteToken = token;
+        remoteTokenField.value = '';
         applyRemoteUI();
         cancelAnalysis();
         resumeTurn();
@@ -3294,8 +3337,8 @@
       .catch(function (e) {
         REMOTE = '';
         applyRemoteUI();
-        flash('连不上 KataGo（' + e.message + '），仍用本地引擎');
-      });
+        flash('连不上 KataGo（' + e.message + '），请通过本机预览打开页面');
+      }).finally(function () { remoteButton.disabled = false; });
   });
 
   document.getElementById('handicapSel').addEventListener('change', function () {
@@ -3405,12 +3448,16 @@
     resumeTurn();
   });
 
+  function recordedMoves(position) {
+    return position.moves.map(function (m) { return { color: m.color, move: m.pass ? -1 : m.y * position.n + m.x }; });
+  }
+
   function gameRecord() {
     var start = timeline[0], setup = [];
     start.board.forEach(function (color, move) { if (color) setup.push({ color: color, move: move }); });
     return {
       size: N, komi: pos.komi, handicap: handicap, setup: setup, toMove: start.toMove, result: gameResult,
-      moves: pos.moves.map(function (m) { return { color: m.color, move: m.pass ? -1 : m.y * N + m.x }; })
+      moves: recordedMoves(pos)
     };
   }
 

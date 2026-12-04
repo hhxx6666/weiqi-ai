@@ -3,7 +3,7 @@
  * ---------------------------------------------------------------
  * 无任何依赖，浏览器（<script>）与 Node（require）通用。
  * 19 路 / 13 路 / 9 路；中国规则数子（Tromp-Taylor），贴目可配置（默认 7.5）。
- * 支持：提子、禁自杀、全局同形禁止（位置超级劫）、停一手、数子判定。
+ * 支持：提子、禁自杀、禁止同形同轮走方重复（局面超级劫）、停一手、数子判定。
  *
  * 浏览器: <script src="./go-engine.js"></script>  ->  window.GoEngine
  * Node  : const GoEngine = require('./go-engine.js')
@@ -74,17 +74,19 @@
   function newPosition(size, komi) {
     size = size || 19;
     komi = (komi === undefined || komi === null) ? 7.5 : komi;
+    var board = new Int8Array(size * size);
+    var hash = boardHash(board, size, BLACK);
     return {
       n: size,
       komi: komi,
-      board: new Int8Array(size * size),
+      board: board,
       toMove: BLACK,
       ko: -1,
       captures: [0, 0, 0],   // [_, 黑提子, 白提子]
       passes: 0,
       moves: [],             // [{x,y,color,pass}]
-      hash: '0',
-      history: ['0'],
+      hash: hash,
+      history: [hash + '|' + BLACK],
       lastMove: -1
     };
   }
@@ -153,7 +155,7 @@
 
     // 自杀判定 + 打劫点计算
     libGen++;
-    var top2 = 0, ownLibs = 0, ownCnt = 0;
+    var top2 = 0, ownLibs = 0, ownCnt = 1;
     STACK[top2++] = idx; markGen++; MARK[idx] = markGen;
     while (top2 > 0) {
       s = STACK[--top2];
@@ -216,7 +218,7 @@
   }
 
   /**
-   * 在位置 p 上落子（完整规则：含禁自杀 / 位置超级劫 / 记录历史）
+   * 在位置 p 上落子（完整规则：含禁自杀 / 局面超级劫 / 记录历史）
    * @returns {{ok:boolean, reason?:string, captured?:number}}
    */
   function play(p, idx, color) {
@@ -244,7 +246,6 @@
     p.lastMove = idx;
     p.passes = idx < 0 ? p.passes + 1 : 0;
     if (idx >= 0) p.captures[color] += r.captured;
-    if (p.history.length > 400) p.history.splice(0, 100);
     p.moves.push({ x: idx < 0 ? -1 : idx % p.n, y: idx < 0 ? -1 : (idx / p.n) | 0, color: color, pass: idx < 0, captured: r.captured || 0 });
     return { ok: true, captured: r.captured || 0, ko: p.ko };
   }

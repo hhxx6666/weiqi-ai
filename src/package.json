@@ -8,11 +8,11 @@
   "scripts": {
     "start": "node preview-server.cjs",
     "build": "node build-standalone.cjs ../index.html",
-    "test": "node test-engine.js && node test-hints.cjs && node test-record.cjs && node test-ending.cjs && node test-katago-bridge.cjs",
+    "test": "node test-engine.js && node test-hints.cjs && node test-record.cjs && node test-ending.cjs && npm run test:katago",
     "test:engine": "node test-engine.js",
     "test:hints": "node test-hints.cjs",
     "test:record": "node test-record.cjs",
     "test:ending": "node test-ending.cjs",
-    "test:katago": "node test-katago-bridge.cjs"
+    "test:katago": "node test-katago-bridge.cjs && node --test test-katago-server.cjs"
   }
 }

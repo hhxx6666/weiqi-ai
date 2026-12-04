@@ -19,7 +19,12 @@ rl.on('line', (line) => {
   try { req = JSON.parse(line); } catch (e) { return; }
   if (req.action === 'quit' || req.id === 'quit') { process.exit(0); }
   const moves = movesBySize[req.boardXSize] || movesBySize[19];
-  const currentPlayer = req.initialPlayer || (req.moves.length ? 'W' : 'B');
+  if (process.argv.includes('--hang-on-one-visit') && req.maxVisits === 1) return;
+  if (process.argv.includes('--hang-on-one-visit') && req.maxVisits === 3) {
+    process.stdout.write(JSON.stringify({ id: req.id, field: 'rules', warning: 'Unsupported rules' }) + '\n');
+  }
+  const lastMove = req.moves.at(-1);
+  const currentPlayer = lastMove ? (lastMove[0] === 'B' ? 'W' : 'B') : req.initialPlayer;
   const perspective = req.overrideSettings?.reportAnalysisWinratesAs || 'SIDETOMOVE';
   const whitePerspective = perspective === 'WHITE' || (perspective === 'SIDETOMOVE' && currentPlayer === 'W');
   const winrateAsRequested = (blackWinrate) => whitePerspective ? 1 - blackWinrate : blackWinrate;

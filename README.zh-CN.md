@@ -68,11 +68,11 @@ npm test
 
 | 命令 | 覆盖 |
 | --- | --- |
-| `npm run test:engine` | 规则、提子、禁自杀、救棋、数子，14 项 |
+| `npm run test:engine` | 围棋规则、提子、禁自杀、救棋与数子 |
 | `npm run test:hints` | 提示取消、过期响应、回退与教学说明 |
 | `npm run test:record` | SGF 导入导出与畸形棋谱 |
 | `npm run test:ending` | 死棋标记辅助逻辑与数子 |
-| `npm run test:katago` | 用模拟进程验证 KataGo 桥接协议 |
+| `npm run test:katago` | 本机接口授权、请求限制、SGF 走子校验，以及模拟 KataGo 进程协议 |
 
 ## 用固定棋局验证本地引擎
 
@@ -103,11 +103,16 @@ KATAGO_CFG=/path/to/analysis.cfg \
 node katago-server.js
 ```
 
-另开一个终端运行预览，在棋局的 KataGo 输入框填入 `http://127.0.0.1:8100` 并点击「连接」。`/health` 只表示桥接 HTTP 服务已启动，真实棋力要在点提示后看到「KataGo 建议」才算接通。
+桥接服务启动时会打印本次随机生成的令牌，也可通过 `KATAGO_TOKEN` 指定。另开终端，在 `src/` 下运行 `npm start` 并打开输出的预览地址。在棋局输入令牌，连接 `http://127.0.0.1:8100`。令牌只保留在页面内存，断开或刷新后需重新输入。点「提示」可检查 KataGo 程序和权重是否正常工作。
+
+- 桥接服务仅监听本机地址。默认允许 `http://127.0.0.1:8080` 与 `http://localhost:8080` 调用。预览若改用了其他端口，用 `KATAGO_ORIGINS` 指定完整来源并重启桥接，多个来源用逗号分隔。离线可直接打开 HTML，需要连接 KataGo 时用本机预览。
+- `GET /health` 和 `POST /analyze` 均需发送 `Authorization: Bearer <令牌>`。默认最多同时处理两个分析请求，已满时返回 `429`。可通过 `KATAGO_MAX_CONCURRENT` 设置 1 至 8 个并发，通过 `KATAGO_TIMEOUT` 设置超时毫秒数，默认 30 秒。超时后停止引擎进程，后续请求可重新启动引擎。
+- 应用发送起始摆子、行棋方、完整走子（含停一手）和贴目。桥接先按照应用规则回放，再把局面提交给 KataGo。规则采用数子计分、局面超级劫、禁自杀，且不给让子局额外补偿。模型若报告改用其他规则，本次分析会报错。只有当前盘面时，可提交 `board` 和 `toMove` 作为第 0 手静态局面分析。
 
 - [KataGo 发行页](https://github.com/lightvector/KataGo/releases)
 - [官方权重列表](https://katagotraining.org/networks/)
 - [分析配置示例](https://github.com/lightvector/KataGo/blob/master/cpp/configs/analysis_example.cfg)
+- [KataGo 分析协议](https://github.com/lightvector/KataGo/blob/master/docs/Analysis_Engine.md)
 
 ## 已知限制
 

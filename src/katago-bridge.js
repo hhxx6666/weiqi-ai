@@ -15,7 +15,7 @@
  *     model: '/opt/katago/kata1-b18c384nbt.bin.gz',
  *     config: '/opt/katago/analysis.cfg',
  *   });
- *   const res = await kg.analyze({ board, toMove: 1, komi: 7.5, maxVisits: 400 });
+ *   const res = await kg.analyze({ initialBoard, initialPlayer: 1, moves, komi: 7.5, maxVisits: 400 });
  *   // res = { move: 172, winrate: 0.53, scoreLead: 3.4, candidates: [...] }
  *   kg.close();
  */
@@ -25,6 +25,10 @@ const { spawn } = require('child_process');
 const readline = require('readline');
 
 const LET = 'ABCDEFGHJKLMNOPQRST';
+const rules = Object.freeze({
+  ko: 'SITUATIONAL', scoring: 'AREA', tax: 'NONE', suicide: false,
+  hasButton: false, whiteHandicapBonus: '0', friendlyPassOk: true,
+});
 
 function gtpCoord(idx, n) {
   if (idx == null || idx < 0) return 'pass';
@@ -40,7 +44,7 @@ function gtpToIdx(str, n) {
   return y * n + x;
 }
 
-/** 盘面 → KataGo 的 initialStones（用摆子表示，不需要走子历史） */
+/** 起始盘面 → KataGo 的 initialStones */
 function toInitialStones(board, n) {
   const out = [];
   for (let i = 0; i < board.length; i++) {
@@ -63,6 +67,7 @@ class KataGoBridge {
     this.seq = 0;
     this.pending = new Map();
     this.closed = false;
+    this.stopping = false;
     this._start();
   }
 
@@ -70,9 +75,10 @@ class KataGoBridge {
     if (!this.args && !this.model) throw new Error('KataGoBridge: 缺少 model 权重路径');
     const args = this.args || ['analysis', '-model', this.model];
     if (!this.args && this.config) args.push('-config', this.config);
-    this.proc = spawn(this.bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = spawn(this.bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = proc;
 
-    const rl = readline.createInterface({ input: this.proc.stdout });
+    const rl = readline.createInterface({ input: proc.stdout });
     rl.on('line', (line) => {
       let msg;
       try { msg = JSON.parse(line); } catch (e) { return; }
@@ -83,35 +89,56 @@ class KataGoBridge {
         slot.reject(new Error('KataGo: ' + msg.error));
         return;
       }
-      if (msg.warning || msg.isDuringSearch) return;
+      if (msg.warning) {
+        if (msg.field === 'rules') slot.ruleWarning = msg.warning;
+        return;
+      }
+      if (msg.isDuringSearch) return;
       // 一个请求可能回多个 turn，这里只关心 analyzeTurns 指定的那个
       if (msg.turnNumber != null && slot.turn != null && msg.turnNumber !== slot.turn) return;
       this.pending.delete(msg.id);
-      slot.resolve(msg);
+      if (slot.ruleWarning) slot.reject(new Error('KataGo: ' + slot.ruleWarning));
+      else if (msg.noResults) slot.reject(new Error('KataGo 未返回分析结果'));
+      else slot.resolve(msg);
     });
 
     let stderrTail = '';
-    this.proc.stderr.on('data', (d) => {
+    proc.stderr.on('data', (d) => {
       stderrTail = (stderrTail + d.toString()).slice(-2000);
     });
 
-    this.proc.on('exit', (code) => {
-      for (const [, slot] of this.pending) {
-        slot.reject(new Error('KataGo 进程退出 code=' + code + ' ' + stderrTail));
-      }
-      this.pending.clear();
+    proc.on('error', error => this._stop(error));
+    proc.stdin.on('error', error => this._stop(error));
+    proc.on('close', (code) => {
+      this._rejectPending(new Error('KataGo 进程退出 code=' + code + ' ' + stderrTail));
       this.proc = null;
+      this.stopping = false;
     });
   }
 
+  _rejectPending(error) {
+    for (const slot of this.pending.values()) slot.reject(error);
+    this.pending.clear();
+  }
+
+  _stop(error) {
+    if (!this.proc || this.stopping) return;
+    this.stopping = true;
+    this._rejectPending(error);
+    this.proc.kill('SIGKILL');
+  }
+
   _request(payload, turn) {
+    if (this.closed) return Promise.reject(new Error('KataGo 连接已关闭'));
+    if (this.stopping) return Promise.reject(new Error('KataGo 进程正在停止'));
     if (!this.proc) this._start();
     const id = 'q' + (++this.seq);
     payload.id = id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error('KataGo 超时（' + this.timeoutMs + 'ms）'));
+        const error = new Error('KataGo 超时（' + this.timeoutMs + 'ms）');
+        error.code = 'KATAGO_TIMEOUT';
+        this._stop(error);
       }, this.timeoutMs);
       this.pending.set(id, {
         turn,
@@ -123,21 +150,24 @@ class KataGoBridge {
   }
 
   /**
-   * @param {{board:Int8Array, toMove:1|2, komi?:number, maxVisits?:number, maxTime?:number, n?:number}} p
+   * For a static position, callers may pass `board` and `toMove` instead of setup and moves.
    * @returns {Promise<{move:number, winrate:number, scoreLead:number, candidates:Array, raw:object}>}
    */
   async analyze(p) {
     const n = p.n || this.n;
     const komi = p.komi == null ? 7.5 : p.komi;
-    const turn = 0;
-    const overrideSettings = { reportAnalysisWinratesAs: 'BLACK' };
+    const initialBoard = p.initialBoard ?? p.board;
+    const initialPlayer = p.initialPlayer ?? p.toMove;
+    const moves = (p.moves ?? []).map(({ color, move }) => [color === 2 ? 'W' : 'B', gtpCoord(move, n)]);
+    const turn = moves.length;
+    const overrideSettings = { reportAnalysisWinratesAs: 'BLACK', ignorePreRootHistory: false };
     if (p.maxTime) overrideSettings.maxTime = p.maxTime;
 
     const payload = {
-      initialStones: toInitialStones(p.board, n),
-      initialPlayer: p.toMove === 2 ? 'W' : 'B',
-      moves: [],
-      rules: 'chinese',
+      initialStones: toInitialStones(initialBoard, n),
+      initialPlayer: initialPlayer === 2 ? 'W' : 'B',
+      moves,
+      rules,
       komi: komi,
       boardXSize: n,
       boardYSize: n,
@@ -172,11 +202,7 @@ class KataGoBridge {
 
   close() {
     this.closed = true;
-    if (this.proc) {
-      try { this.proc.stdin.write('{"id":"quit","action":"quit"}\n'); } catch (e) {}
-      try { this.proc.kill(); } catch (e) {}
-      this.proc = null;
-    }
+    this._stop(new Error('KataGo 连接已关闭'));
   }
 }
 

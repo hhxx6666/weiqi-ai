@@ -5,13 +5,14 @@ const vm = require('node:vm');
 const GoEngine = require('./go-engine.js');
 const GoEnding = require('./go-ending.js');
 const GoRecord = require('./go-record.js');
+const token = 'a-valid-test-token-for-only-these-requests';
 
 const htmlPath = process.argv[2] || path.join(__dirname, 'index.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
 const pageScript = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)?.[1];
 assert.ok(pageScript, 'Could not find the page script');
 
-function buildPage({ remote = true, ready = true } = {}) {
+async function buildPage({ remote = true, ready = true, saved = null } = {}) {
   const els = new Map();
   const analyses = [];
   const requests = [];
@@ -82,9 +83,12 @@ function buildPage({ remote = true, ready = true } = {}) {
   vm.runInNewContext(pageScript, {
     window,
     document,
+    URL,
     URLSearchParams,
     AbortController,
+    AbortSignal,
     location: { search: remote ? '?katago=http://127.0.0.1:8100' : '' },
+    localStorage: { getItem: () => JSON.stringify(saved), setItem: noop },
     performance: { now: () => now },
     setTimeout: (fn, delay = 0) => {
       const id = ++lastTimer;
@@ -112,6 +116,26 @@ function buildPage({ remote = true, ready = true } = {}) {
     now = target;
   }
 
+  if (remote) {
+    assert.equal(requests.length, 0, 'Query string must not connect automatically');
+    const remoteUrl = element('katagoUrl');
+    const address = remoteUrl.value;
+    remoteUrl.value = 'http://not-loopback.example';
+    element('katagoToken').value = token;
+    const connect = element('btnKatago');
+    await connect.click();
+    assert.equal(requests.length, 0, 'The browser must not send a token to non-loopback hosts');
+    remoteUrl.value = address;
+    const connected = connect.click();
+    const [health] = requests.splice(0);
+    assert.equal(health.url, 'http://127.0.0.1:8100/health');
+    assert.equal(health.options.headers.Authorization, 'Bearer ' + token);
+    assert.equal(health.options.redirect, 'error');
+    health.resolve({ ok: true, json: async () => ({ ok: true }) });
+    await connected;
+    assert.equal(element('katagoToken').value, '');
+  }
+
   if (ready) advance(650);
   return {
     element, analyses, requests, advance, evaluation: () => selectedEvaluation,
@@ -123,7 +147,7 @@ function buildPage({ remote = true, ready = true } = {}) {
 }
 
 async function check(action, response) {
-  const page = buildPage();
+  const page = await buildPage();
   const hint = page.element('btnHint');
   hint.click();
   assert.equal(page.requests.length, 1, 'KataGo hint should issue one request');
@@ -152,13 +176,14 @@ async function check(action, response) {
 }
 
 async function checkCurrentHint(response) {
-  const page = buildPage({ ready: false });
+  const page = await buildPage({ ready: false });
+  const previousAnalyses = page.analyses.length;
   page.element('btnHint').click();
   const [request] = page.requests;
   if (response === 'success') {
     request.resolve({ ok: true, json: async () => ({ move: 60, winrate: 0.52, scoreLead: 2, candidates: [{ move: 60 }] }) });
     await new Promise(setImmediate);
-    assert.equal(page.analyses.length, 1, 'Successful request unexpectedly ran a local hint');
+    assert.equal(page.analyses.length, previousAnalyses, 'Successful request unexpectedly ran a local hint');
     assert.equal(page.screen().drawnHints, 1, 'Current hint did not mark a move on the board');
     assert.match(page.element('hintStatus').textContent, /KataGo 建议 D16/);
     page.advance(650);
@@ -169,14 +194,14 @@ async function checkCurrentHint(response) {
   } else {
     request.reject(new Error('Current remote request failed'));
     await new Promise(setImmediate);
-    assert.equal(page.analyses.length, 2, 'Current request error should start a local hint');
+    assert.equal(page.analyses.length, previousAnalyses + 1, 'Current request error should start a local hint');
     assert.equal(page.analyses.at(-1).level, 'master', 'Fallback should use the strongest local setting');
     assert.match(page.element('hintStatus').textContent, /KataGo 不可用。.*本地引擎深度分析中/);
   }
 }
 
-function checkLocalHint() {
-  const page = buildPage({ remote: false });
+async function checkLocalHint() {
+  const page = await buildPage({ remote: false });
   const hint = page.element('btnHint');
   hint.click();
   assert.equal(page.analyses.at(-1).level, 'master');
@@ -196,7 +221,7 @@ function checkLocalHint() {
 }
 
 async function checkTeachingLesson() {
-  const page = buildPage();
+  const page = await buildPage();
   const teaching = page.element('btnTeach');
   teaching.click();
   const [request] = page.requests;
@@ -231,7 +256,7 @@ async function checkTeachingLesson() {
     }
   }
   try {
-    checkLocalHint();
+    await checkLocalHint();
     console.log('PASS: local hint completes and marks a move until closed');
   } catch (error) {
     console.error(`FAIL: local hint completion: ${error.message}`);
@@ -242,6 +267,23 @@ async function checkTeachingLesson() {
     console.log('PASS: teaching starts automatically and explains an opening move on the side');
   } catch (error) {
     console.error(`FAIL: teaching lesson: ${error.message}`);
+    process.exitCode = 1;
+  }
+  try {
+    const sgf = '(;GM[1]FF[4]SZ[9]KM[0.5]PL[W]AB[bc][cb][dc]AW[cc][bd][dd][ce];W[];B[cd])';
+    const page = await buildPage({ saved: { sgf, color: GoEngine.WHITE } });
+    page.element('btnHint').click();
+    const [analysis] = page.requests;
+    const body = JSON.parse(analysis.options.body);
+    assert.equal(analysis.options.headers.Authorization, 'Bearer ' + token);
+    assert.equal(body.initialPlayer, GoEngine.WHITE);
+    assert.equal(body.initialBoard.split('\n')[2][2], 'O', 'Captured stone must remain in the initial setup');
+    assert.equal(body.komi, 0.5);
+    assert.deepEqual(body.moves, [{ color: GoEngine.WHITE, move: -1 }, { color: GoEngine.BLACK, move: 29 }]);
+    assert.ok(!('board' in body));
+    console.log('PASS: a restored SGF supplies its initial stones, player, passes and ko-producing move to KataGo');
+  } catch (error) {
+    console.error('FAIL: restored SGF history: ' + error.message);
     process.exitCode = 1;
   }
 })();

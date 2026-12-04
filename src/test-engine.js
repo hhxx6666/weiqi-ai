@@ -58,7 +58,7 @@ console.log('\n[2] 禁自杀');
 `).board), JSON.stringify(s));
 }
 
-console.log('\n[3] 位置超级劫');
+console.log('\n[3] 局面超级劫');
 {
   const p = G.fromAscii(`
 .XX..
@@ -70,6 +70,13 @@ X.X..
   // 仅验证历史哈希在推进
   const r = G.play(p, 0, G.BLACK);
   ok('落子后历史增长', p.history.length >= 2, p.history.length);
+  const longGame = G.newPosition(19);
+  const initialKey = G.boardHash(longGame.board, longGame.n, G.BLACK) + '|' + G.BLACK;
+  let legal = true;
+  for (let move = 0; move < 210; move++) {
+    legal = legal && G.play(longGame, move).ok && G.play(longGame, G.PASS).ok;
+  }
+  ok('420 手后仍保留开局和每一手', legal && longGame.history[0] === initialKey && longGame.history.length === 421);
 }
 
 console.log('\n[4] 数子');

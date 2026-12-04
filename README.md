@@ -77,11 +77,11 @@ Five suites, each also runnable on its own:
 
 | Command | Coverage |
 | --- | --- |
-| `npm run test:engine` | Rules, captures, suicide, saving groups, counting — 14 cases |
+| `npm run test:engine` | Rules, captures, suicide, saving groups and counting |
 | `npm run test:hints` | Hint cancellation, stale responses, fallback and teaching notes |
 | `npm run test:record` | SGF import/export and malformed records |
 | `npm run test:ending` | Dead-stone marking helpers and counting |
-| `npm run test:katago` | Bridge protocol, driven by a simulated process |
+| `npm run test:katago` | Local HTTP authorization and limits, SGF move validation and KataGo protocol with a simulated process |
 
 ## Optional: connect KataGo
 
@@ -103,11 +103,16 @@ KATAGO_CFG=/path/to/analysis.cfg \
 node katago-server.js
 ```
 
-Start the preview in another terminal, enter `http://127.0.0.1:8100` in the game's KataGo field and click **Connect**. `/health` only proves the bridge is listening; real strength is confirmed when a hint shows a **KataGo suggestion**.
+The bridge prints a randomly generated access token for this launch unless you set `KATAGO_TOKEN`. In another terminal, run `npm start` from `src/` and open the printed preview address. Enter the token on the game page and connect to `http://127.0.0.1:8100`. The game keeps the token in memory until disconnect or refresh. Request a hint to check that the KataGo binary and model are working.
+
+- The bridge listens on loopback and accepts browser requests from `http://127.0.0.1:8080` and `http://localhost:8080` by default. If the preview chooses another port, restart the bridge with `KATAGO_ORIGINS` set to the exact preview origin. Multiple origins are comma-separated. The offline game can still be opened as a file. Use the local preview to connect to KataGo.
+- `GET /health` and `POST /analyze` require `Authorization: Bearer <token>`. Analysis accepts two concurrent requests by default and returns `429` when busy. Set `KATAGO_MAX_CONCURRENT` between 1 and 8 or set `KATAGO_TIMEOUT` in milliseconds. The default deadline is 30 seconds. When exceeded, the bridge stops the engine process and starts a fresh one on a later request.
+- The app sends the initial setup, initial player, full move sequence, passes and komi. The bridge replays the sequence with the app's rules, using area scoring, situational superko, no suicide and no extra handicap bonus. A KataGo model that reports replacing these rules produces an analysis error. A client with a static position may send `board` and `toMove` to analyze it at turn zero.
 
 - [KataGo releases](https://github.com/lightvector/KataGo/releases)
 - [Official networks](https://katagotraining.org/networks/)
 - [Example analysis config](https://github.com/lightvector/KataGo/blob/master/cpp/configs/analysis_example.cfg)
+- [KataGo analysis protocol](https://github.com/lightvector/KataGo/blob/master/docs/Analysis_Engine.md)
 
 ## Known limits
 
