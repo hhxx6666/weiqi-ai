@@ -204,7 +204,7 @@
   try { DBG = new URLSearchParams(location.search).get('debug') === '1'; } catch (e) { DBG = false; }
 
   var pos, timeline = [], evaluations = [], humanColor = G.BLACK, level = 'normal', thinking = false, hover = -1, handicap = 0;
-  var replay = null, imported = false, gameResult = null, dead = new Set();
+  var replay = null, imported = false, gameResult = null, recordRules = 'Chinese', dead = new Set();
   var saveKey = 'go-match-autosave-v1';
   var hints = [];
   var HINT_MS = 12000;
@@ -1028,7 +1028,10 @@
 
   function refreshPosition() {
     var shown = replay === null ? pos : timeline[replay];
-    document.getElementById('boardMeta').textContent = N + ' 路 · 中国规则 · 贴目 ' + shown.komi;
+    var localRules = '本地回放：中国数子、情境超级劫';
+    document.getElementById('boardMeta').textContent = N + ' 路 · ' +
+      (imported ? '棋谱规则：' + (recordRules || '未标注') + ' · ' + localRules : '中国规则') +
+      ' · 贴目 ' + shown.komi;
     panel.setSize(N);
     panel.setKomi(shown.komi);
     panel.apply(evaluations[shown.moves.length], shown.moves.length, false);
@@ -1076,7 +1079,7 @@
     start.board.forEach(function (color, move) { if (color) setup.push({ color: color, move: move }); });
     return {
       size: N, komi: pos.komi, handicap: handicap, setup: setup, toMove: start.toMove, result: gameResult,
-      moves: recordedMoves(pos)
+      moves: recordedMoves(pos), rules: recordRules
     };
   }
 
@@ -1101,6 +1104,7 @@
     N = decoded.record.size;
     handicap = decoded.record.handicap;
     gameResult = decoded.record.result;
+    recordRules = decoded.record.rules;
     timeline = decoded.frames;
     pos = decoded.position;
     evaluations = timeline.map(function (frame) { return G.estimate(frame); });
@@ -1244,6 +1248,7 @@
     replay = null;
     imported = false;
     gameResult = null;
+    recordRules = 'Chinese';
     dead.clear();
     elRecordStatus.textContent = '';
     hover = -1;

@@ -129,7 +129,7 @@
     }
 
     const board = new Map(), moves = [];
-    let toMove = null, handicap = 0, komi = 0, result = null;
+    let toMove = null, handicap = 0, komi = 0, result = null, rules = null;
     for (const node of nodes) {
       const komiText = single(node, 'KM');
       if (komiText !== null) {
@@ -145,6 +145,7 @@
           throw new Error('SGF 让子数无效。');
         }
       }
+      if (node.RU) rules = single(node, 'RU');
       if (node.RE) result = single(node, 'RE') || null;
 
       const turn = single(node, 'PL');
@@ -175,7 +176,7 @@
 
     const setup = Array.from(board, ([move, color]) => ({ color, move })).sort((a, b) => a.move - b.move);
     if (toMove === null) toMove = moves.length ? moves[0].color : handicap >= 2 ? WHITE : BLACK;
-    return { size, komi, handicap, setup, toMove, moves, result };
+    return { size, komi, handicap, setup, toMove, moves, result, rules };
   }
 
   function colorCode(color) {
@@ -201,7 +202,8 @@
     return sign + digits.slice(0, split) + '.' + digits.slice(split);
   }
 
-  function stringify({ size, komi, handicap = 0, setup = [], toMove, moves = [], result = null }) {
+  function stringify({ size, komi, handicap = 0, setup = [], toMove, moves = [], result = null,
+    rules = 'Chinese' }) {
     if (!SIZES.includes(size)) throw new Error('只支持 9、13 或 19 路正方形棋盘。');
     if (!Number.isFinite(komi)) throw new Error('棋谱贴目值无效。');
     if (!Number.isInteger(handicap) || handicap < 0 || handicap > size * size) throw new Error('棋谱让子数无效。');
@@ -214,7 +216,12 @@
       byColor[colorCode(color)].push(position);
     }
 
-    let rootText = 'GM[1]FF[4]CA[UTF-8]RU[Chinese]SZ[' + size + ']KM[' + decimal(komi) + ']';
+    let rootText = 'GM[1]FF[4]CA[UTF-8]';
+    if (rules !== null) {
+      if (typeof rules !== 'string') throw new Error('棋谱规则必须是文本。');
+      rootText += 'RU[' + rules.replace(/[\s]/g, ' ').replace(/[\\\]]/g, '\\$&') + ']';
+    }
+    rootText += 'SZ[' + size + ']KM[' + decimal(komi) + ']';
     if (handicap > 0) rootText += 'HA[' + handicap + ']';
     rootText += 'PL[' + colorCode(toMove) + ']';
     for (const color of ['B', 'W']) {

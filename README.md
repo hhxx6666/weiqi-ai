@@ -14,7 +14,7 @@ Play Go in the browser with a local AI opponent, win-rate estimates, teaching hi
 | **Win rate** | Estimated Black win rate, labeled by source. Click a point to review that move |
 | **Teaching** | With teaching on, every turn is analysed and the recommended point is marked with a short explanation. Practice mode lets you guess first, then compares your pick with the AI's first choice and the opponent's likely reply |
 | **Endgame** | After both sides pass twice in a row you move to counting. Click stones to mark or unmark dead groups, then confirm the result — Chinese area scoring with White's komi. Resigning works mid-game too |
-| **Records** | SGF import and export, plus step-by-step review. Import follows the main line, and on a branch it takes the first variation |
+| **Records** | SGF import and export, plus step-by-step review. Import follows the main line and preserves the record's rules and result metadata |
 | **Resume** | The game autosaves in the browser; return to the same URL to pick it up again |
 | **Boost** | Optionally connect KataGo to lift the strength from amateur to professional |
 
@@ -56,6 +56,8 @@ npm run build
 ```
 
 CI rebuilds the page, compares it with the committed `index.html`, and fails when the artifact is stale.
+
+Imported SGF games keep their declared rules (`RU`) and result (`RE`) on export. The review header shows the original rule label separately from the app's local replay rules. Replay and scoring use Chinese area scoring and situational superko. New games export `RU[Chinese]`.
 
 ## Try two fixed positions
 

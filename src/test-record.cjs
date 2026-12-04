@@ -13,6 +13,7 @@ assert.deepEqual(record, {
   toMove: 2,
   moves: [{ color: 2, move: 49 }, { color: 1, move: -1 }, { color: 2, move: -1 }],
   result: 'B+R',
+  rules: null,
 });
 assert.deepEqual(parse(stringify(record)), record);
 assert.match(stringify(record), /;B\[\];W\[\]/);
@@ -25,12 +26,25 @@ assert.equal(parse('(;GM[1])').size, 19);
 assert.equal(parse('(;GM[1])').komi, 0);
 assert.equal(parse('(;GM[1]HA[2]AB[dd][pp])').toMove, 2);
 assert.equal(parse('(;GaMe[1]SiZe[9])').size, 9);
+assert.equal(parse('(;GM[1])').rules, null);
+assert.doesNotMatch(stringify(record), /RU\[/);
+assert.match(stringify({ size: 9, komi: 7.5, toMove: 1 }), /RU\[Chinese\]/);
+for (const metadata of [
+  '(;GM[1]SZ[9]RU[Japanese]RE[B+0.5];B[aa])',
+  '(;GM[1]SZ[9];RU[Japanese]RE[B+0.5];B[aa])',
+  String.raw`(;GM[1]SZ[9]RU[Japanese\] custom \\ edition]RE[Void])`,
+]) {
+  const imported = parse(metadata);
+  assert.match(imported.rules, /^Japanese/);
+  assert.deepEqual(parse(stringify(imported)), imported);
+}
 
 for (const size of [9, 13, 19]) {
   const value = {
     size, komi: -1.2e-12, handicap: 0, setup: [], toMove: 1,
     moves: [{ color: 1, move: size * size - 1 }, { color: 2, move: -1 }],
     result: 'Custom ] and \\ text',
+    rules: 'Chinese',
   };
   assert.deepEqual(parse(stringify(value)), value);
 }
