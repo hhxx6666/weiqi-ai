@@ -1,6 +1,6 @@
 {
   "name": "weiqi-ai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Zero-dependency Go (weiqi) engine with an AI opponent and a live win-rate panel that runs entirely in the browser",
   "license": "MIT",

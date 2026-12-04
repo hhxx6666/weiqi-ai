@@ -2,7 +2,7 @@
 
 在浏览器里和本地 AI 下围棋，查看胜率估算、教学提示和 SGF 棋谱，并在终局数子。内置引擎可离线运行，也可以连接本机的 KataGo 桥接服务。
 
-[English](README.md) · **[在线试玩](https://hhxx6666.github.io/weiqi-ai/)** · [MIT](LICENSE) · Node.js 20+（仅开发时需要）
+[English](README.md) · **[在线试玩](https://hhxx6666.github.io/weiqi-ai/)** · [变更记录](CHANGELOG.md) · [MIT](LICENSE) · Node.js 20+（仅开发时需要）
 
 ![对局中的棋盘、实时胜率与 AI 候选点](docs/screenshot.png)
 

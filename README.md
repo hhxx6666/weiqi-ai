@@ -2,7 +2,7 @@
 
 Play Go in the browser with a local AI opponent, win-rate estimates, teaching hints, SGF records and endgame scoring. The built-in engine works offline. You can optionally connect a local KataGo bridge.
 
-[简体中文](README.zh-CN.md) · **[Play the demo](https://hhxx6666.github.io/weiqi-ai/)** · [MIT](LICENSE) · Node.js 20+ (development only)
+[简体中文](README.zh-CN.md) · **[Play the demo](https://hhxx6666.github.io/weiqi-ai/)** · [Changelog](CHANGELOG.md) · [MIT](LICENSE) · Node.js 20+ (development only)
 
 ![A game in progress: the board, the live win rate and the AI's candidate moves](docs/screenshot.png)
 
